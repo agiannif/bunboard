@@ -1,0 +1,21 @@
+[Unit]
+Description=bunboard Vestaboard updater
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bunboard
+Group=bunboard
+ExecStart=/usr/local/bin/bunboard
+Restart=on-failure
+RestartSec=5
+
+EnvironmentFile=/etc/default/bunboard
+
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

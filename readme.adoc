@@ -1,0 +1,207 @@
+:showtitle:
+:toc: left
+:icons: font
+
+= bunboard
+
+Keeps a https://www.vestaboard.com/[Vestaboard Note] showing something useful or pleasant, paced to the household's day: today's weather and chores in the morning, little drawings during the day, reminders in the late afternoon, and tomorrow's forecast held overnight. It runs as a small Go service on a Raspberry Pi and only updates the board when the content actually changes.
+
+== How it works
+
+The day is split into blocks. Each block shows one or more screens and switches between them on a timer. With the example config:
+
+[cols="1,1,3,1"]
+|===
+| Block | Starts | Shows | Changes
+
+| morning
+| 06:30
+| `today`: date, high/low and when rain starts, then today's chores (or wind, or AQI and UV)
+| every 10 min
+
+| daytime
+| 09:00
+| `art`: a drawing matching today's weather, an upcoming holiday or the season, or an animal
+| weekdays: one drawing, held; weekends: every 45 min
+
+| afternoon
+| 16:00
+| `chores_tonight` and `tonight` (overnight low, when rain starts or DRY, wind in knots)
+| every 15 min
+
+| evening
+| 19:30
+| `tomorrow` (weekday, high/low, when rain starts, chores or wind)
+| held until morning
+|===
+
+Screens with nothing to say (like chores on a day without any) are skipped, and a block's `fallback` screen shows when all of them are empty, for example art when the weather service is down. Rain gets a start time (`RAIN FROM 9PM`) once an hour's chance reaches 50%. In the morning, wind of 15 knots or more replaces air quality.
+
+Every minute bunboard reads the board, works out what should be showing, and writes only if it differs. If someone posts a message from the Vestaboard app, bunboard leaves the board alone for `manual_backoff` (default 2 hours) before resuming.
+
+Weather comes from https://open-meteo.com/[Open-Meteo], which is free and needs no API key.
+
+== Getting a Vestaboard token
+
+In the Vestaboard app (Settings) or the web app (Developer section), create a Cloud API token with **Read** and **Write** access. bunboard needs Read to notice messages posted from the app.
+
+== Installing on a Raspberry Pi
+
+The service runs as a `bunboard` system user under systemd. Installing creates:
+
+* `/usr/local/bin/bunboard`
+* `/etc/default/bunboard`: the token (readable by root and the service only)
+* `/etc/bunboard/config.toml`: your settings
+* `/etc/systemd/system/bunboard.service`
+
+Upgrades never overwrite an existing token or config.
+
+=== From a GitHub release
+
+[source,shell]
+----
+curl -fsSL https://raw.githubusercontent.com/agiannif/bunboard/main/deployments/native/install.sh | sudo bash
+----
+
+Pin a version with `sudo VERSION=v1.0.0 bash`. The installer detects the CPU architecture (`amd64`, `arm64`, `armhf`).
+
+=== From a development machine
+
+Builds for arm64 and installs over ssh (the Pi needs passwordless `sudo`):
+
+[source,shell]
+----
+make deploy HOST=bunpi
+make deploy-config HOST=bunpi     # push config.local.toml, check it, restart
+----
+
+=== After the first install
+
+[source,shell]
+----
+sudo nano /etc/default/bunboard           # set BUNBOARD_TOKEN
+sudo nano /etc/bunboard/config.toml       # set location, timezone, blocks, chores
+sudo systemctl restart bunboard
+sudo journalctl -u bunboard -f            # follow logs
+----
+
+=== Uninstalling
+
+[source,shell]
+----
+curl -fsSL https://raw.githubusercontent.com/agiannif/bunboard/main/deployments/native/uninstall.sh | sudo bash
+----
+
+This removes the service, binary, config, token, and system user.
+
+== Configuration
+
+=== Environment
+
+[cols="2,2,3"]
+|===
+| Variable | Default | Description
+
+| `BUNBOARD_TOKEN`
+| _(required)_
+| Vestaboard Cloud API token. Not needed for `--dry-run` or `preview`.
+
+| `BUNBOARD_CONFIG`
+| `/etc/bunboard/config.toml`
+| Path to the config file.
+|===
+
+=== Config file
+
+[source,toml]
+----
+timezone = "America/New_York"   # IANA name; used for dates, block times, and the forecast
+units = "fahrenheit"            # or "celsius"
+manual_backoff = "2h"           # pause after someone posts from the Vestaboard app
+
+[location]
+latitude = 40.71
+longitude = -74.01
+
+# A block runs from its start until the next block starts, wrapping past
+# midnight. Leave out "rotate" to show one screen and hold it. "days"
+# limits a block to some weekdays; without it the block runs every day.
+[[block]]
+name = "morning"
+start = "06:30"
+rotate = "10m"
+screens = ["today"]
+fallback = "art"             # shown only when no screen has anything to say
+
+[[block]]
+name = "daytime"
+days = ["mon", "tue", "wed", "thu", "fri"]
+start = "10:00"
+screens = ["art"]           # weekdays: one drawing, held
+
+[[block]]
+name = "daytime"
+days = ["sat", "sun"]
+start = "10:00"
+rotate = "1h"
+screens = ["art"]           # weekends: a new drawing every hour
+
+[[block]]
+name = "evening"
+start = "19:30"
+screens = ["tomorrow"]
+
+# Chores show on their day, in the morning and in the evening's view of
+# tomorrow. Up to 2 per weekday, 15 characters each.
+[[chore]]
+name = "TRASH"
+day = "wed"
+night_before = true          # also show it the afternoon before, under TONIGHT
+
+[[chore]]
+name = "RECYCLE"
+day = "wed"
+every_weeks = 2              # every other week...
+starting = "2026-12-09"      # ...counting from this date
+night_before = true
+----
+
+Screens: `today`, `chores_today`, `chores_tonight`, `tonight`, `tomorrow`, `art`.
+
+The board only has uppercase letters, digits, and `! @ # $ ( ) - + & = ; : ' " % , . / ?`. Chores are uppercased, and anything else is rejected when the config loads. Unknown settings are rejected too, so typos don't go unnoticed.
+
+The full example lives in `deployments/native/config.example.toml`.
+
+== Command line
+
+[source,shell]
+----
+bunboard                          # run the service
+bunboard --dry-run                # run, printing grids to the terminal instead of sending
+bunboard preview                  # what the board would show right now
+bunboard preview --at 07:00       # ...at a time today (or RFC3339)
+bunboard preview today            # one screen, now
+bunboard gallery                  # every art picture
+bunboard --help
+----
+
+`preview` and `gallery` render the board in color in the terminal and need no token.
+
+== Development
+
+Requires Go 1.27+ and https://staticcheck.dev/[staticcheck] (`go install honnef.co/go/tools/cmd/staticcheck@latest`).
+
+[source,shell]
+----
+cp deployments/native/config.example.toml config.local.toml
+make help                         # list targets
+make test                         # lint, then all tests
+make preview SCREEN=today AT=07:00
+make run                          # dry-run service with config.local.toml
+make gallery
+make draw                         # drawing app at http://localhost:8787, saves to art/drafts/
+make draw ADDR=0.0.0.0:8787       # ...reachable from other machines on the network
+make dist                         # release binaries in dist/
+----
+
+Releases are built by GitHub Actions when a `v*` tag is pushed.
