@@ -1,0 +1,93 @@
+# bunboard configuration
+#
+# Copy to /etc/bunboard/config.toml on the Pi (the installer does this for
+# you on first install) and restart the service after editing:
+#   sudo systemctl restart bunboard
+
+# IANA timezone used for all dates, block start times, and the weather
+# forecast.
+timezone = "America/New_York"
+
+# "fahrenheit" or "celsius".
+units = "fahrenheit"
+
+# When someone posts a message from the Vestaboard app, bunboard leaves the
+# board alone for this long before resuming.
+manual_backoff = "2h"
+
+# Where to fetch weather for. Replace with your own coordinates, and set
+# timezone above to match.
+[location]
+latitude = 40.71
+longitude = -74.01
+
+# Blocks split the day. Each block runs from its start time until the next
+# block starts, wrapping past midnight. "rotate" is how often to switch to
+# the next screen in the block; leave it out to show one screen and hold it.
+# "days" limits a block to some weekdays (mon ... sun); without it the
+# block runs every day. Before the first block of a day, the previous
+# day's last block keeps running.
+# Screens with nothing to say are skipped. "fallback" is shown only when
+# none of the block's screens has anything; without one the board keeps
+# what it has.
+#
+# Screens: today, chores_today, chores_tonight, tonight, tomorrow, art
+[[block]]
+name = "morning"
+start = "06:30"
+rotate = "10m"
+screens = ["today"]
+fallback = "art"
+
+# Weekdays: one drawing, held, since the house is mostly empty.
+[[block]]
+name = "daytime"
+days = ["mon", "tue", "wed", "thu", "fri"]
+start = "09:00"
+screens = ["art"]
+
+# Weekends: a new drawing every 45m.
+[[block]]
+name = "daytime"
+days = ["sat", "sun"]
+start = "09:00"
+rotate = "45m"
+screens = ["art"]
+
+[[block]]
+name = "afternoon"
+start = "16:00"
+rotate = "15m"
+screens = ["chores_tonight", "tonight"]
+fallback = "art"
+
+[[block]]
+name = "evening"
+start = "19:30"
+screens = ["tomorrow"]
+fallback = "art"
+
+# Chores show on their day: in the morning under TODAY and in the evening's
+# view of tomorrow. Up to 2 per weekday, 15 characters each, using only
+# letters, digits, and the punctuation the board supports.
+#
+#   day           mon, tue, wed, thu, fri, sat, sun
+#   every_weeks   2 for every other week (needs starting), default 1
+#   starting      a date the chore falls on (YYYY-MM-DD)
+#   night_before  also show it the afternoon before, under TONIGHT
+#                 (for things like putting the bins out)
+[[chore]]
+name = "TRASH"
+day = "wed"
+night_before = true
+
+[[chore]]
+name = "RECYCLE"
+day = "wed"
+every_weeks = 2
+starting = "2026-12-09"
+night_before = true
+
+[[chore]]
+name = "LAUNDRY"
+day = "sat"
