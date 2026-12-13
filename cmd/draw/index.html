@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bunboard draw</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f3ef,#151515);--ink:light-dark(#1b1b1b,#ececec);--muted:light-dark(#5c5c58,#a6a6a0);--line:light-dark(#d6d4cc,#333)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px max(4vw,16px)}
+h1{font-size:28px;margin:0 0 4px}
+p{color:var(--muted);margin:0 0 18px}
+.board{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;padding:14px;background:#0d0d0d;border-radius:8px;touch-action:none;user-select:none}
+.board i{aspect-ratio:2/3;border-radius:3px;cursor:crosshair}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.swatch{width:48px;height:48px;border-radius:8px;border:3px solid transparent;cursor:pointer;position:relative;font:12px system-ui;color:#fff;display:grid;place-items:end center;padding-bottom:2px}
+.swatch.on{border-color:var(--ink)}
+.swatch span{background:#0009;border-radius:3px;padding:0 4px}
+button{font:inherit;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:light-dark(#fff,#222);color:var(--ink);cursor:pointer}
+button.primary{background:#1d62c7;color:#fff;border-color:#1d62c7}
+input{font:inherit;font-size:16px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:light-dark(#fff,#1e1e1e);color:var(--ink);width:220px}
+button:focus-visible,input:focus-visible,.swatch:focus-visible{outline:3px solid #fcbf49;outline-offset:2px}
+pre{background:light-dark(#fff,#1e1e1e);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:0;font:15px/1.4 ui-monospace,Menlo,monospace}
+#saved{display:flex;flex-wrap:wrap;gap:8px}
+#status{min-height:1.5em;color:var(--muted)}
+h2{font-size:18px;margin:26px 0 8px}
+</style></head><body><main>
+<h1>Draw on the board</h1>
+<p>Click or drag to paint. Keys: r o y g b v w pick a color, e or . picks empty, f fills, z undoes. Empty tiles show dark, like the board.</p>
+
+<div class="board" id="board"></div>
+<div class="row" id="palette"></div>
+<div class="row">
+  <button id="fill">Fill all</button>
+  <button id="clear">Clear</button>
+  <button id="undo">Undo</button>
+</div>
+<div class="row">
+  <input id="name" placeholder="drawing-name" autocomplete="off" spellcheck="false">
+  <button class="primary" id="save">Save</button>
+  <span id="status" role="status"></span>
+</div>
+
+<h2>As text</h2>
+<pre id="text"></pre>
+
+<h2>Saved drawings</h2>
+<div id="saved"></div>
+
+<script>
+{
+const COLORS = {r:["red","#d62828"],o:["orange","#f77f00"],y:["yellow","#fcbf49"],g:["green","#2a9d54"],b:["blue","#1d62c7"],v:["violet","#7b3fb5"],w:["white","#f0f0f0"],".":["empty","#222"]};
+const ROWS = 3, COLS = 15;
+let grid = Array.from({length: ROWS}, () => Array(COLS).fill("."));
+let current = "b", painting = false, history = [];
+const $ = id => document.getElementById(id);
+
+const cells = [];
+for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+  const i = document.createElement("i");
+  i.dataset.r = r; i.dataset.c = c;
+  $("board").append(i); cells.push(i);
+}
+
+for (const [key, [label, hex]] of Object.entries(COLORS)) {
+  const s = document.createElement("button");
+  s.className = "swatch"; s.dataset.key = key; s.style.background = hex;
+  s.title = label + " (" + (key === "." ? "e" : key) + ")";
+  s.innerHTML = "<span></span>"; s.firstChild.textContent = label;
+  s.onclick = () => pick(key);
+  $("palette").append(s);
+}
+
+function render() {
+  cells.forEach(i => { i.style.background = COLORS[grid[i.dataset.r][i.dataset.c]][1]; });
+  $("text").textContent = grid.map(row => row.join("")).join("\n");
+  document.querySelectorAll(".swatch").forEach(s => s.classList.toggle("on", s.dataset.key === current));
+}
+function snapshot() { history.push(grid.map(row => row.slice())); if (history.length > 100) history.shift(); }
+function pick(key) { current = key; render(); }
+function paint(el) {
+  if (!el || el.tagName !== "I" || !el.dataset.r) return;
+  if (grid[el.dataset.r][el.dataset.c] === current) return;
+  grid[el.dataset.r][el.dataset.c] = current; render();
+}
+function setStatus(msg) { $("status").textContent = msg; }
+
+$("board").addEventListener("pointerdown", e => { snapshot(); painting = true; paint(e.target); });
+$("board").addEventListener("pointermove", e => { if (painting) paint(document.elementFromPoint(e.clientX, e.clientY)); });
+addEventListener("pointerup", () => { painting = false; });
+
+$("fill").onclick = () => { snapshot(); grid = grid.map(row => row.map(() => current)); render(); };
+$("clear").onclick = () => { snapshot(); grid = grid.map(row => row.map(() => ".")); render(); };
+$("undo").onclick = () => { if (history.length) { grid = history.pop(); render(); } };
+
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k in COLORS) pick(k);
+  else if (k === "e") pick(".");
+  else if (k === "f") $("fill").click();
+  else if (k === "z") $("undo").click();
+});
+
+async function refreshList() {
+  const names = await (await fetch("/api/drawings")).json();
+  const box = $("saved");
+  box.replaceChildren();
+  if (!names.length) { box.textContent = "Nothing saved yet."; return names; }
+  for (const n of names) {
+    const b = document.createElement("button");
+    b.textContent = n; b.onclick = () => load(n);
+    box.append(b);
+  }
+  return names;
+}
+
+async function load(name) {
+  const res = await fetch("/api/drawings/" + encodeURIComponent(name));
+  if (!res.ok) { setStatus("Couldn't load " + name + ": " + (await res.text()).trim()); return; }
+  snapshot();
+  grid = (await res.text()).trim().split("\n").map(line => line.split(""));
+  $("name").value = name; render(); setStatus("Loaded " + name + ".");
+}
+
+$("save").onclick = async () => {
+  const name = $("name").value.trim();
+  if (!name) { setStatus("Give the drawing a name first."); $("name").focus(); return; }
+  const names = await refreshList();
+  if (names.includes(name) && !confirm("Replace the saved drawing " + name + "?")) return;
+  const res = await fetch("/api/drawings/" + encodeURIComponent(name), {method: "PUT", body: $("text").textContent + "\n"});
+  if (!res.ok) { setStatus("Not saved: " + (await res.text()).trim()); return; }
+  setStatus("Saved " + name + ".txt");
+  refreshList();
+};
+
+render();
+refreshList();
+}
+</script>
+</main></body></html>
